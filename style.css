@@ -1086,4 +1086,8 @@ h1, h2, h3, h4 { font-family: 'Playfair Display', serif; font-weight: 700; }
 .bilan-degrade { height: 8px; border-radius: 4px; margin-top: 5px; background: linear-gradient(to right, hsl(0,70%,42%), hsl(60,70%,42%), hsl(120,70%,42%)); }
 .bilan-graduation { display: flex; justify-content: space-between; font-size: 11px; color: #555; }
 .bilan-legende-pied { font-size: 10.5px; color: #777; margin-top: 2px; }
-.noteici-mire span { display: inline-block; white-space: nowrap; padding: 3px 8px; border-radius: 12px; color: #fff; font: 700 13px 'DM Sans', sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.4); border: 2px solid #fff; }
+.noteici-mire span { position: absolute; transform: translate(-50%, -50%); display: inline-block; white-space: nowrap; padding: 3px 8px; border-radius: 12px; color: #fff; font: 700 13px 'DM Sans', sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.4); border: 2px solid #fff; }
+
+.bz-etiquette span { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; padding: 2px 8px; border-radius: 10px; background: #1565c0; color: #fff; font: 700 12px 'DM Sans', sans-serif; box-shadow: 0 1px 3px rgba(0,0,0,.35); cursor: pointer; }
+.bl-actions { white-space: nowrap; text-align: right; }
+.bl-actions .vc-btn { padding: 4px 8px; }

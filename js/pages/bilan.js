@@ -9,6 +9,12 @@ const Bilan = (() => {
   const CLE_PARAMS = 'bilan_params';
   let _annee = null;      // année affichée dans la liste des carrés
   let _derniere = null;   // dernière évaluation (pour le bouton « Voir »)
+  let _zones = [];        // zones suivies (carrés nommés, enregistrés dans Supabase)
+  let _zonesErreur = null;
+  let _zonesChargees = false;
+
+  const esc = v => String(v ?? '').replace(/[&<>"']/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   function params() {
     let p = {};
@@ -101,6 +107,8 @@ const Bilan = (() => {
         </table>
       </div>
 
+      ${_htmlZonesSuivies(ev, ans)}
+
       <h3 class="bl-titre">Carrés de ${BilanCalc.libelleTaille(p.surfaceKm2)} notés en ${_annee}
         <button class="vc-btn bl-voir-tout" id="bilan-voir-carte">🗺 Voir sur la carte</button></h3>
       ${notees.length ? notees.map(_ligneZone).join('') :
@@ -131,6 +139,123 @@ const Bilan = (() => {
     zone.querySelectorAll('[data-zone]').forEach(b =>
       b.addEventListener('click', () => _voir(b.dataset.zone)));
     document.getElementById('bilan-voir-carte')?.addEventListener('click', () => _voir(null));
+    zone.querySelectorAll('[data-bz-voir]').forEach(b =>
+      b.addEventListener('click', () => _voirZoneSuivie(b.dataset.bzVoir)));
+    zone.querySelectorAll('[data-bz-renommer]').forEach(b =>
+      b.addEventListener('click', () => _renommer(b.dataset.bzRenommer)));
+    zone.querySelectorAll('[data-bz-suppr]').forEach(b =>
+      b.addEventListener('click', () => _supprimer(b.dataset.bzSuppr)));
+  }
+
+  // ── ZONES SUIVIES ──────────────────────────────────────────
+  // Carrés nommés (« Les Jurins »), posés avec 🎯 Noter ici et gardés
+  // d'une année à l'autre : un tableau zone × année permet de comparer.
+
+  async function chargerZones() {
+    const r = await dbBzList();
+    _zonesChargees = true;
+    if (r.error) {
+      _zonesErreur = /function|does not exist|schema cache/i.test(r.error.message || '')
+        ? 'Les zones suivies ne sont pas encore installées : lancez une fois sql/bilan_zones.sql dans Supabase.'
+        : 'Impossible de charger les zones suivies : ' + (r.error.message || 'erreur');
+      _zones = [];
+    } else {
+      _zonesErreur = null;
+      _zones = r.zones;
+    }
+    if (typeof mapRefreshBilan === 'function') mapRefreshBilan();
+    return _zones;
+  }
+
+  function zonesSuivies() { return _zones; }
+
+  function _htmlZonesSuivies(ev, ans) {
+    const annees = ans.map(a => a.annee);
+    let corps;
+    if (!_zonesChargees) {
+      corps = '<p class="bl-aide">Chargement…</p>';
+    } else if (_zonesErreur) {
+      corps = `<p class="bl-aide">${esc(_zonesErreur)}</p>`;
+    } else if (!_zones.length) {
+      corps = `<p class="bl-aide">Aucune zone suivie pour l'instant. Sur la carte, ouvrez ⚙️ Choix → <strong>🎯 Noter ici</strong>,
+        touchez le centre de la zone, puis <strong>💾 Enregistrer cette zone</strong> en lui donnant un nom.</p>`;
+    } else {
+      corps = `<div class="bl-tableau-boite"><table class="bl-tableau">
+        <thead><tr><th>Zone</th>${annees.map(y => `<th>${y}</th>`).join('')}<th></th></tr></thead>
+        <tbody>${_zones.map(z => `
+          <tr>
+            <td><strong>${esc(z.nom)}</strong><br><small>${esc(BilanCalc.libelleTaille(Number(z.surface_km2)))} · ${esc(z.pilot_nom || '')}</small></td>
+            ${annees.map(y => {
+              const c = BilanCalc.noterCentre(ev, z.lat, z.lon, { annee: y }, Number(z.surface_km2));
+              const juges = c.justes + c.faux;
+              return `<td>${_pastille(c.note)}<br><small>${juges ? c.justes + '/' + juges : '—'} · ${c.nids} nid${c.nids > 1 ? 's' : ''}</small></td>`;
+            }).join('')}
+            <td class="bl-actions">
+              <button class="vc-btn" data-bz-voir="${esc(z.id)}" title="Voir sur la carte">🗺</button>
+              ${z.editable ? `<button class="vc-btn" data-bz-renommer="${esc(z.id)}" title="Renommer">✏️</button>
+              <button class="vc-btn vc-btn--danger" data-bz-suppr="${esc(z.id)}" title="Supprimer">🗑</button>` : ''}
+            </td>
+          </tr>`).join('')}
+        </tbody></table></div>
+        <p class="bl-aide">Note sur 100 de chaque zone, année par année · « 4/6 » = 4 signalements justes sur 6 jugés.</p>`;
+    }
+    return `<h3 class="bl-titre">📌 Zones suivies</h3>${corps}`;
+  }
+
+  function _voirZoneSuivie(id) {
+    const z = _zones.find(x => x.id === id);
+    if (!z) return;
+    switchTab('map');
+    if (typeof mapShowZoneSuivie === 'function') mapShowZoneSuivie(z, _annee);
+  }
+
+  // Appelé depuis la carte (bouton 💾 de « Noter ici »)
+  function enregistrerZone(lat, lon) {
+    const surface = params().surfaceKm2;
+    showModal('Enregistrer cette zone',
+      `Carré de ${esc(BilanCalc.libelleTaille(surface))} centré sur ${lat.toFixed(5)}, ${lon.toFixed(5)}.<br><br>
+       <input id="bz-nom-saisie" type="text" maxlength="80" placeholder="Nom de la zone, ex. Les Jurins"
+              style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font:inherit">`,
+      'Enregistrer', async () => {
+        const nom = (document.getElementById('bz-nom-saisie')?.value || '').trim();
+        if (!nom) { showToast('Donnez un nom à la zone.'); return; }
+        const r = await dbBzCreate({ nom, lat, lon, surface });
+        if (r.error) { showToast('Erreur : ' + r.error.message, 5000); return; }
+        showToast(`Zone « ${nom} » enregistrée.`);
+        await chargerZones();
+        render();
+      });
+    setTimeout(() => document.getElementById('bz-nom-saisie')?.focus(), 100);
+  }
+
+  function _renommer(id) {
+    const z = _zones.find(x => x.id === id);
+    if (!z) return;
+    showModal('Renommer la zone',
+      `<input id="bz-nom-saisie" type="text" maxlength="80" value="${esc(z.nom)}"
+              style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font:inherit">`,
+      'Renommer', async () => {
+        const nom = (document.getElementById('bz-nom-saisie')?.value || '').trim();
+        if (!nom) { showToast('Donnez un nom à la zone.'); return; }
+        const r = await dbBzRename(id, nom);
+        if (r.error) { showToast('Erreur : ' + r.error.message, 5000); return; }
+        await chargerZones();
+        render();
+      });
+  }
+
+  function _supprimer(id) {
+    const z = _zones.find(x => x.id === id);
+    if (!z) return;
+    showModal('Supprimer cette zone ?',
+      `La zone suivie <strong>${esc(z.nom)}</strong> sera supprimée. Les signalements et les nids ne sont pas touchés.`,
+      'Supprimer', async () => {
+        const r = await dbBzDelete(id);
+        if (r.error) { showToast('Erreur : ' + r.error.message, 5000); return; }
+        showToast('Zone supprimée.');
+        await chargerZones();
+        render();
+      });
   }
 
   function _ligneZone(z) {
@@ -182,12 +307,17 @@ const Bilan = (() => {
 
   function init() {
     _initReglages();
-    document.querySelector('.nav-tab[data-tab="bilan"]')?.addEventListener('click', () => render());
+    document.querySelector('.nav-tab[data-tab="bilan"]')?.addEventListener('click', async () => {
+      render();
+      await chargerZones();
+      render();
+    });
+
     document.getElementById('bilan-annee')?.addEventListener('change', e => {
       _annee = parseInt(e.target.value, 10);
       render();
     });
   }
 
-  return { init, render, params };
+  return { init, render, params, chargerZones, zonesSuivies, enregistrerZone };
 })();

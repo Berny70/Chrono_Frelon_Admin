@@ -181,8 +181,9 @@ const BilanCalc = (() => {
 
   // ── CARRÉ CENTRÉ SUR UN POINT CHOISI ─────────────────────────
   // Même calcul que zones(), pour un seul carré posé là où l'on veut.
-  function noterCentre(ev, lat, lon, filtre = {}) {
-    const lim = limitesCentrees(lat, lon, ev.cote);
+  // surfaceKm2 facultative : celle d'une zone suivie (sinon le réglage)
+  function noterCentre(ev, lat, lon, filtre = {}, surfaceKm2 = null) {
+    const lim = limitesCentrees(lat, lon, surfaceKm2 ? coteDe(surfaceKm2) : ev.cote);
     const dedans = (a, b) => a >= lim[0][0] && a <= lim[1][0] && b >= lim[0][1] && b <= lim[1][1];
     const c = { id: 'centre', centre: [lat, lon], limites: lim, justes: 0, faux: 0, attente: 0, nids: 0, nidsSignales: 0 };
     ev.signaux.forEach(x => {

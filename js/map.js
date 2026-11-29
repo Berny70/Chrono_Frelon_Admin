@@ -38,6 +38,8 @@ let _bilanLegende = null;
 let _noteIciActive = false;
 let _noteIciCentre = null;   // [lat, lon] du carré posé
 let _noteIciLayers = [];
+let _noteIciZone = null;     // zone suivie affichée (nom, surface) ou null
+let _bzLayers = [];          // contours des zones suivies
 let _suggestLayers = [];
 
 // ── FONDS DE CARTE ────────────────────────────────────────────
@@ -1179,6 +1181,7 @@ function mapBilanSuivrePeriode() {
 function mapRefreshBilan() {
   if (_bilanActive) _drawBilan();
   if (_noteIciCentre) _drawNoteIci();
+  _drawZonesSuivies();
 }
 
 // ── 🎯 NOTER ICI : carré centré sur le point touché ───────────
@@ -1195,7 +1198,9 @@ function _drawNoteIci() {
   if (!_map || !_noteIciCentre || typeof BilanCalc === 'undefined') return null;
   _clearNoteIci();
   const { ev, p, filtre } = _evaluerBilan();
-  const z = BilanCalc.noterCentre(ev, _noteIciCentre[0], _noteIciCentre[1], filtre);
+  const zs = _noteIciZone;
+  const z = BilanCalc.noterCentre(ev, _noteIciCentre[0], _noteIciCentre[1], filtre, zs ? Number(zs.surface_km2) : null);
+  const pz = zs ? Object.assign({}, p, { surfaceKm2: Number(zs.surface_km2) }) : p;
   const coul = BilanCalc.couleurNote(z.note);
   const rect = L.rectangle(z.limites, {
     pane: 'bilanPane', color: coul, weight: 3, opacity: 1, dashArray: '8 5',
@@ -1203,16 +1208,27 @@ function _drawNoteIci() {
   }).addTo(_map);
   const mire = L.marker(_noteIciCentre, {
     icon: L.divIcon({ className: 'guess-marker noteici-mire',
-      html: `<span style="background:${coul}">🎯 ${z.note == null ? '—' : z.note}</span>`,
-      iconSize: [64, 26], iconAnchor: [32, 13] }),
+      html: `<span style="background:${coul}">${zs ? '📌 ' + _escHtml(zs.nom) + ' · ' : '🎯 '}${z.note == null ? '—' : z.note}</span>`,
+      iconSize: null, iconAnchor: [0, 0] }),
   }).addTo(_map);
-  mire.bindPopup(_popupNote(z, p), { maxWidth: 240 });
+  const titre = zs ? `<div style="font:700 14px 'DM Sans',sans-serif;margin-bottom:2px">📌 ${_escHtml(zs.nom)}${_bilanAnnee ? ' · ' + _bilanAnnee : ''}</div>` : '';
+  const bouton = (!zs && typeof Bilan !== 'undefined')
+    ? `<button class="bz-save" style="display:block;width:100%;margin-top:8px;padding:6px 10px;background:#2d6a4f;color:#fff;border:none;border-radius:6px;font:600 13px 'DM Sans',sans-serif;cursor:pointer">💾 Enregistrer cette zone</button>`
+    : '';
+  mire.bindPopup(titre + _popupNote(z, pz) + bouton, { maxWidth: 240 });
+  mire.on('popupopen', ev2 => {
+    ev2.popup.getElement()?.querySelector('.bz-save')?.addEventListener('click', () => {
+      _map.closePopup();
+      Bilan.enregistrerZone(_noteIciCentre[0], _noteIciCentre[1]);
+    });
+  });
   _noteIciLayers.push(rect, mire);
   return mire;
 }
 
 function _onNoteIciClick(e) {
   _noteIciCentre = [e.latlng.lat, e.latlng.lng];
+  _noteIciZone = null;
   const mire = _drawNoteIci();
   if (mire) setTimeout(() => mire.openPopup(), 50);
 }
@@ -1229,6 +1245,7 @@ function _toggleNoteIci() {
     _map.getContainer().style.cursor = 'crosshair';
     _map.getContainer().classList.add('tool-active');
     showToast('Touchez la carte au centre de la zone à noter.');
+    _drawZonesSuivies();
     // sur téléphone, ranger le tiroir pour dégager la carte
     if (window.innerWidth < 700 && document.querySelector('.outils-tiroir--ouvert')) {
       document.getElementById('btn-outils-poignee')?.click();
@@ -1239,8 +1256,56 @@ function _toggleNoteIci() {
     _map.getContainer().style.cursor = '';
     _map.getContainer().classList.remove('tool-active');
     _noteIciCentre = null;
+    _noteIciZone = null;
     _clearNoteIci();
+    _drawZonesSuivies();
     if (_canAddNestPermission) _map.on('click', _onMapClickAddNest);
   }
 }
 
+
+
+// ── 📌 ZONES SUIVIES (carrés nommés, voir pages/bilan.js) ──────
+// Contours bleus avec leur nom, visibles quand « Noter ici » est actif.
+// Toucher le nom affiche la note de la zone.
+
+function _escHtml(v) {
+  return String(v ?? '').replace(/[&<>"']/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function _drawZonesSuivies() {
+  if (!_map) return;
+  _bzLayers.forEach(l => _map.removeLayer(l));
+  _bzLayers = [];
+  if (!_noteIciActive || typeof Bilan === 'undefined') return;
+  Bilan.zonesSuivies().forEach(z => {
+    const lim = BilanCalc.limitesCentrees(z.lat, z.lon, BilanCalc.coteDe(Number(z.surface_km2)));
+    const r = L.rectangle(lim, { pane: 'bilanPane', color: '#1565c0', weight: 2, dashArray: '4 4',
+                                 fill: false, interactive: false }).addTo(_map);
+    const nom = L.marker([lim[1][0], (lim[0][1] + lim[1][1]) / 2], {
+      icon: L.divIcon({ className: 'guess-marker bz-etiquette', html: `<span>📌 ${_escHtml(z.nom)}</span>`,
+                        iconSize: null, iconAnchor: [0, 0] }),
+    }).addTo(_map);
+    nom.on('click', ev => { L.DomEvent.stopPropagation(ev); mapShowZoneSuivie(z, _bilanAnnee); });
+    _bzLayers.push(r, nom);
+  });
+}
+
+// Affiche une zone suivie avec sa note (depuis l'onglet Bilan ou la carte)
+function mapShowZoneSuivie(z, annee) {
+  if (!_map || !z) return;
+  mapInvalidate();
+  if (!_noteIciActive) _toggleNoteIci();
+  _bilanAnnee = annee || null;
+  _noteIciZone = z;
+  _noteIciCentre = [z.lat, z.lon];
+  const mire = _drawNoteIci();
+  _drawZonesSuivies();
+  setTimeout(() => {
+    _map.invalidateSize();
+    const lim = BilanCalc.limitesCentrees(z.lat, z.lon, BilanCalc.coteDe(Number(z.surface_km2)));
+    _map.fitBounds(lim, { padding: [30, 30] });
+    if (mire) setTimeout(() => mire.openPopup(), 300);
+  }, 120);
+}
