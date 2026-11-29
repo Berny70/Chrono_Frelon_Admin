@@ -20,7 +20,7 @@
 
 const BilanCalc = (() => {
 
-  const DEFAUTS = { tolDeg: 10, facteurDist: 1.5, delaiJours: 60, minSignaux: 3, surfaceKm2: 10 };
+  const DEFAUTS = { tolDeg: 10, facteurDist: 1.5, delaiJours: 60, minSignaux: 3, surfaceKm2: 10, seuilDensite: 2 };
   const SURFACES = [1, 4, 10, 15];
   const JOUR = 86400000;
   const R = 6371000;
@@ -157,7 +157,7 @@ const BilanCalc = (() => {
       if (!z[id]) {
         const [iy, ix] = id.split('_').map(Number);
         z[id] = { id, iy, ix, limites: limitesCarre(iy, ix, ev.cote),
-                  justes: 0, faux: 0, attente: 0, nids: 0, nidsSignales: 0 };
+                  justes: 0, faux: 0, attente: 0, nids: 0, nidsSignales: 0, nidsP: 0, nidsS: 0 };
       }
       return z[id];
     };
@@ -169,11 +169,14 @@ const BilanCalc = (() => {
       if (filtre.annee && x.annee !== filtre.annee) return;
       const c = prendre(x.carre.id);
       c.nids++;
+      if (x.n.type === 'primaire') c.nidsP++; else c.nidsS++;
       if (x.signale) c.nidsSignales++;
     });
     return Object.values(z).map(c => {
       const juges = c.justes + c.faux;
       c.note = juges >= ev.params.minSignaux ? pct(c.justes, juges) : null;
+      c.surfaceKm2 = ev.cote * ev.cote;
+      c.densite = c.nids / c.surfaceKm2;
       c.centre = [(c.limites[0][0] + c.limites[1][0]) / 2, (c.limites[0][1] + c.limites[1][1]) / 2];
       return c;
     }).sort((a, b) => (b.note ?? -1) - (a.note ?? -1) || (b.justes + b.faux) - (a.justes + a.faux));
@@ -185,7 +188,9 @@ const BilanCalc = (() => {
   function noterCentre(ev, lat, lon, filtre = {}, surfaceKm2 = null) {
     const lim = limitesCentrees(lat, lon, surfaceKm2 ? coteDe(surfaceKm2) : ev.cote);
     const dedans = (a, b) => a >= lim[0][0] && a <= lim[1][0] && b >= lim[0][1] && b <= lim[1][1];
-    const c = { id: 'centre', centre: [lat, lon], limites: lim, justes: 0, faux: 0, attente: 0, nids: 0, nidsSignales: 0 };
+    const cote = surfaceKm2 ? coteDe(surfaceKm2) : ev.cote;
+    const c = { id: 'centre', centre: [lat, lon], limites: lim, justes: 0, faux: 0, attente: 0,
+                nids: 0, nidsSignales: 0, nidsP: 0, nidsS: 0, surfaceKm2: cote * cote };
     ev.signaux.forEach(x => {
       if (filtre.annee && x.annee !== filtre.annee) return;
       if (dedans(x.pointe[0], x.pointe[1])) c[CLE[x.etat]]++;
@@ -194,10 +199,12 @@ const BilanCalc = (() => {
       if (filtre.annee && x.annee !== filtre.annee) return;
       if (!dedans(x.n.lat, x.n.lon)) return;
       c.nids++;
+      if (x.n.type === 'primaire') c.nidsP++; else c.nidsS++;
       if (x.signale) c.nidsSignales++;
     });
     const juges = c.justes + c.faux;
     c.note = juges >= ev.params.minSignaux ? pct(c.justes, juges) : null;
+    c.densite = c.nids / c.surfaceKm2;
     return c;
   }
 
@@ -222,6 +229,17 @@ const BilanCalc = (() => {
     }).sort((x, y) => y.annee - x.annee);
   }
 
+  // Densité de nids : « 1,2 nid/km² »
+  function texteDensite(d) {
+    const v = d < 10 ? d.toFixed(1) : String(Math.round(d));
+    return v.replace('.', ',') + (d >= 2 ? ' nids/km²' : ' nid/km²');
+  }
+  // Couleur d'une densité : vert (0) → rouge (≥ seuil nids/km²)
+  function couleurDensite(d, seuil) {
+    const r = Math.max(0, Math.min(1, d / (seuil || 2)));
+    return `hsl(${Math.round(120 * (1 - r))}, 70%, 42%)`;
+  }
+
   // Couleur d'une note : rouge (0) → orange (50) → vert (100) ; gris sans note
   function couleurNote(note) {
     if (note == null) return '#9e9e9e';
@@ -229,7 +247,7 @@ const BilanCalc = (() => {
     return `hsl(${h}, 70%, 42%)`;
   }
 
-  return { DEFAUTS, SURFACES, evaluer, zones, noterCentre, annees, couleurNote, carreDe, limitesCarre,
+  return { DEFAUTS, SURFACES, evaluer, zones, noterCentre, annees, couleurNote, couleurDensite, texteDensite, carreDe, limitesCarre,
            limitesCentrees, libelleTaille, coteDe,
            distM, capDeg, ecartAngle, pointDest };
 })();
