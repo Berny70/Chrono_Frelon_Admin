@@ -1,6 +1,6 @@
 // ── pages/bilan.js — Bilan d'efficacité VigieNid ──────────────
 // Confronte les directions de vol signalées et les nids trouvés :
-// indice par année, note 0–100 par carré de 1 km, réglages.
+// indice par année, note 0–100 par carré (10 km² par défaut), réglages.
 // Les calculs sont dans bilan_calc.js ; les données sont celles déjà
 // chargées par le tableau de bord (même rayon que la carte).
 
@@ -101,7 +101,7 @@ const Bilan = (() => {
         </table>
       </div>
 
-      <h3 class="bl-titre">Carrés de 1 km notés en ${_annee}
+      <h3 class="bl-titre">Carrés de ${BilanCalc.libelleTaille(p.surfaceKm2)} notés en ${_annee}
         <button class="vc-btn bl-voir-tout" id="bilan-voir-carte">🗺 Voir sur la carte</button></h3>
       ${notees.length ? notees.map(_ligneZone).join('') :
         `<p class="bl-aide">Aucun carré n'a encore ${p.minSignaux} signalements jugés (justes ou faux).</p>`}
@@ -117,9 +117,11 @@ const Bilan = (() => {
           <li><strong>Précision</strong> = signalements justes ÷ (justes + faux).
               <strong>Détection</strong> = nids trouvés qui avaient été signalés ÷ nids trouvés.
               <strong>Indice</strong> = moyenne des deux.</li>
-          <li>Chaque signalement est rangé dans le carré de 1 km où il <em>pointe</em> (point présumé du nid) ;
+          <li>Chaque signalement est rangé dans le carré de ${BilanCalc.libelleTaille(p.surfaceKm2)} où il <em>pointe</em> (point présumé du nid) ;
               un nid dans le carré où il a été trouvé. <strong>Note du carré</strong> : 0 = aucun signalement
               n'a mené à un nid, 100 = tous ont mené à un nid.</li>
+          <li>Les carrés forment une grille fixe, la même chaque année. Pour noter une zone précise,
+              utilisez sur la carte l'outil <strong>🎯 Noter ici</strong> (tiroir ⚙️ Choix) : le carré se centre là où vous touchez.</li>
           <li>Les sentinelles bloquées ne comptent pas. Les données sont celles du rayon choisi sur la carte.</li>
         </ul>
       </details>`;
@@ -154,7 +156,7 @@ const Bilan = (() => {
 
   function _initReglages() {
     const p = params();
-    const champs = { 'bilan-tol': 'tolDeg', 'bilan-facteur': 'facteurDist', 'bilan-delai': 'delaiJours', 'bilan-min': 'minSignaux' };
+    const champs = { 'bilan-surface': 'surfaceKm2', 'bilan-tol': 'tolDeg', 'bilan-facteur': 'facteurDist', 'bilan-delai': 'delaiJours', 'bilan-min': 'minSignaux' };
     Object.entries(champs).forEach(([id, cle]) => {
       const el = document.getElementById(id);
       if (!el) return;

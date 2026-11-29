@@ -35,6 +35,9 @@ let _bilanActive = false;
 let _bilanAnnee  = null;   // année demandée depuis l'onglet Bilan (null = période affichée)
 let _bilanLayers = [];
 let _bilanLegende = null;
+let _noteIciActive = false;
+let _noteIciCentre = null;   // [lat, lon] du carré posé
+let _noteIciLayers = [];
 let _suggestLayers = [];
 
 // ── FONDS DE CARTE ────────────────────────────────────────────
@@ -108,6 +111,14 @@ function _addBasemapControl() {
         font-weight:600;cursor:pointer;text-align:left">
         📊 Notes des zones
       </button>` +
+      `<button id="btn-toggle-noteici" style="
+        width:100%;margin-bottom:6px;padding:6px 10px;
+        background:#fff;color:#333;
+        border:1px solid var(--border);border-radius:8px;
+        font-family:'DM Sans',sans-serif;font-size:13px;
+        font-weight:600;cursor:pointer;text-align:left">
+        🎯 Noter ici
+      </button>` +
       Object.entries(BASEMAPS).map(([key, bm]) =>
         `<button class="basemap-btn${key === (localStorage.getItem('chassnid_basemap') || 'osm') ? ' basemap-btn--active' : ''}" data-basemap="${key}">${bm.label}</button>`
       ).join('') +
@@ -135,6 +146,7 @@ function _addBasemapControl() {
       if (e.target.closest('#btn-toggle-guess')) _toggleGuess();
       if (e.target.closest('#btn-toggle-addnest')) _toggleAddNest();
       if (e.target.closest('#btn-toggle-bilan')) _toggleBilan();
+      if (e.target.closest('#btn-toggle-noteici')) _toggleNoteIci();
     });
     return div;
   };
@@ -172,6 +184,7 @@ function mapInit(signals, blockedPhones, sentinelMap, nests, canAddNest) {
   _setupNestClick(canAddNest);
   _lastBlocked = blockedPhones || new Set();
   if (_bilanActive) _drawBilan();
+  if (_noteIciCentre) _drawNoteIci();
 
   // Ne recentrer que lors de la première initialisation
   if (isFirstInit) {
@@ -693,6 +706,7 @@ function _toggleAddNest() {
 
   if (_addNestActive) {
     if (_measureActive) _toggleMeasure(); // modes exclusifs
+    if (_noteIciActive) _toggleNoteIci();
     if (_guessActive) _toggleGuess();
     if (!_nestsVisible) {
       showToast('Passez en mode "🪺 Nids visibles" pour ajouter un nid (afin de voir les nids déjà déclarés à cet endroit).');
@@ -768,6 +782,7 @@ function _toggleMeasure() {
 
   if (_measureActive) {
     if (_guessActive) _toggleGuess(); // modes exclusifs
+    if (_noteIciActive) _toggleNoteIci();
     if (btn) { btn.style.background = '#1e88e5'; btn.style.color = '#fff'; }
     // Le clic de mesure prend le pas sur l'ajout de nid tant qu'actif
     _map.off('click', _onMapClickAddNest);
@@ -840,6 +855,7 @@ function _toggleGuess() {
 
   if (_guessActive) {
     if (_measureActive) _toggleMeasure(); // modes exclusifs
+    if (_noteIciActive) _toggleNoteIci();
     if (btn) { btn.style.background = '#e53935'; btn.style.color = '#fff'; }
     _map.off('click', _onMapClickAddNest);
     _map.on('click', _onGuessClick);
@@ -1034,9 +1050,8 @@ function _majEtiquettesBilan() {
   _map.getContainer().classList.toggle('bilan-etiquettes-masquees', _map.getZoom() < 13);
 }
 
-function _drawBilan() {
-  if (!_map || typeof BilanCalc === 'undefined') return;
-  _clearBilan();
+// Signalements affichés (ou de l'année demandée) et nids utiles, évalués
+function _evaluerBilan() {
   const p = (typeof Bilan !== 'undefined') ? Bilan.params() : BilanCalc.DEFAUTS;
   const longueur = (typeof Auth !== 'undefined' && Auth.getProfile()?.trait_length_m) || CONFIG.DEFAULT_TRAIT_LENGTH_M;
 
@@ -1057,24 +1072,35 @@ function _drawBilan() {
   });
 
   const ev = BilanCalc.evaluer(signals, nests, p, { bloques: _lastBlocked, longueurDefaut: longueur });
-  const zs = BilanCalc.zones(ev, _bilanAnnee ? { annee: _bilanAnnee } : {});
+  return { ev, p, filtre: _bilanAnnee ? { annee: _bilanAnnee } : {} };
+}
 
-  zs.forEach(z => {
-    const coul = BilanCalc.couleurNote(z.note);
-    const juges = z.justes + z.faux;
-    const rect = L.rectangle(z.limites, {
-      pane: 'bilanPane', color: coul, weight: 1.5, opacity: 0.9,
-      fillColor: coul, fillOpacity: z.note == null ? 0.12 : 0.30,
-    }).addTo(_map);
-    rect.bindPopup(
-      `<div style="font-family:'DM Sans',sans-serif;font-size:12px;min-width:170px">
+function _popupNote(z, p) {
+  const juges = z.justes + z.faux;
+  return `<div style="font-family:'DM Sans',sans-serif;font-size:12px;min-width:170px">
         <div style="font-weight:700;font-size:14px;margin-bottom:4px">
           Note : ${z.note == null ? '—' : z.note + ' / 100'}</div>
         <div>${juges ? `${z.justes} signalement${z.justes > 1 ? 's' : ''} juste${z.justes > 1 ? 's' : ''} sur ${juges}` : 'Aucun signalement jugé'}</div>
         ${z.attente ? `<div>⏳ ${z.attente} en attente (moins de ${p.delaiJours} j)</div>` : ''}
         <div>🪺 ${z.nids ? `${z.nids} nid${z.nids > 1 ? 's' : ''} trouvé${z.nids > 1 ? 's' : ''} dans ce carré (${z.nidsSignales} signalé${z.nidsSignales > 1 ? 's' : ''})` : 'aucun nid trouvé dans ce carré'}</div>
         ${z.note == null && juges < p.minSignaux ? `<div style="color:#888;margin-top:4px">Pas de note : moins de ${p.minSignaux} signalements jugés.</div>` : ''}
-      </div>`, { maxWidth: 240 });
+        <div style="color:#888;margin-top:4px">Carré de ${BilanCalc.libelleTaille(p.surfaceKm2)}</div>
+      </div>`;
+}
+
+function _drawBilan() {
+  if (!_map || typeof BilanCalc === 'undefined') return;
+  _clearBilan();
+  const { ev, p, filtre } = _evaluerBilan();
+  const zs = BilanCalc.zones(ev, filtre);
+
+  zs.forEach(z => {
+    const coul = BilanCalc.couleurNote(z.note);
+    const rect = L.rectangle(z.limites, {
+      pane: 'bilanPane', color: coul, weight: 1.5, opacity: 0.9,
+      fillColor: coul, fillOpacity: z.note == null ? 0.12 : 0.30,
+    }).addTo(_map);
+    rect.bindPopup(_popupNote(z, p), { maxWidth: 240 });
     rect._zoneId = z.id;
     _bilanLayers.push(rect);
     if (z.note != null) {
@@ -1092,7 +1118,7 @@ function _drawBilan() {
     d.innerHTML = `<strong>📊 Notes des zones${_bilanAnnee ? ' ' + _bilanAnnee : ''}</strong>
       <div class="bilan-degrade"></div>
       <div class="bilan-graduation"><span>0</span><span>50</span><span>100</span></div>
-      <div class="bilan-legende-pied">carrés de 1 km · gris = pas assez de relevés</div>`;
+      <div class="bilan-legende-pied">carrés de ${BilanCalc.libelleTaille(p.surfaceKm2)} · gris = pas assez de relevés</div>`;
     L.DomEvent.disableClickPropagation(d);
     return d;
   };
@@ -1114,7 +1140,7 @@ function _toggleBilan() {
   _majBoutonBilan();
   if (_bilanActive) {
     const n = _bilanLayers.filter(l => l._zoneId).length;
-    showToast(n ? `${n} carré${n > 1 ? 's' : ''} de 1 km évalué${n > 1 ? 's' : ''}.` : 'Aucun signalement à évaluer pour cette période.');
+    showToast(n ? `${n} carré${n > 1 ? 's' : ''} de ${BilanCalc.libelleTaille(Bilan.params().surfaceKm2)} évalué${n > 1 ? 's' : ''}.` : 'Aucun signalement à évaluer pour cette période.');
   }
 }
 
@@ -1152,4 +1178,69 @@ function mapBilanSuivrePeriode() {
 // Réglages du bilan modifiés : redessiner si les notes sont affichées
 function mapRefreshBilan() {
   if (_bilanActive) _drawBilan();
+  if (_noteIciCentre) _drawNoteIci();
 }
+
+// ── 🎯 NOTER ICI : carré centré sur le point touché ───────────
+// Même calcul que les notes des zones, mais le carré est centré là où
+// l'on touche la carte (ex. au croisement des cônes). Toucher ailleurs
+// le déplace ; recliquer sur le bouton le retire.
+
+function _clearNoteIci() {
+  _noteIciLayers.forEach(l => _map.removeLayer(l));
+  _noteIciLayers = [];
+}
+
+function _drawNoteIci() {
+  if (!_map || !_noteIciCentre || typeof BilanCalc === 'undefined') return null;
+  _clearNoteIci();
+  const { ev, p, filtre } = _evaluerBilan();
+  const z = BilanCalc.noterCentre(ev, _noteIciCentre[0], _noteIciCentre[1], filtre);
+  const coul = BilanCalc.couleurNote(z.note);
+  const rect = L.rectangle(z.limites, {
+    pane: 'bilanPane', color: coul, weight: 3, opacity: 1, dashArray: '8 5',
+    fillColor: coul, fillOpacity: z.note == null ? 0.12 : 0.28, interactive: false,
+  }).addTo(_map);
+  const mire = L.marker(_noteIciCentre, {
+    icon: L.divIcon({ className: 'guess-marker noteici-mire',
+      html: `<span style="background:${coul}">🎯 ${z.note == null ? '—' : z.note}</span>`,
+      iconSize: [64, 26], iconAnchor: [32, 13] }),
+  }).addTo(_map);
+  mire.bindPopup(_popupNote(z, p), { maxWidth: 240 });
+  _noteIciLayers.push(rect, mire);
+  return mire;
+}
+
+function _onNoteIciClick(e) {
+  _noteIciCentre = [e.latlng.lat, e.latlng.lng];
+  const mire = _drawNoteIci();
+  if (mire) setTimeout(() => mire.openPopup(), 50);
+}
+
+function _toggleNoteIci() {
+  _noteIciActive = !_noteIciActive;
+  const btn = document.getElementById('btn-toggle-noteici');
+  if (_noteIciActive) {
+    if (_measureActive) _toggleMeasure();   // modes exclusifs
+    if (_guessActive) _toggleGuess();
+    if (btn) { btn.style.background = '#2d6a4f'; btn.style.color = '#fff'; }
+    _map.off('click', _onMapClickAddNest);
+    _map.on('click', _onNoteIciClick);
+    _map.getContainer().style.cursor = 'crosshair';
+    _map.getContainer().classList.add('tool-active');
+    showToast('Touchez la carte au centre de la zone à noter.');
+    // sur téléphone, ranger le tiroir pour dégager la carte
+    if (window.innerWidth < 700 && document.querySelector('.outils-tiroir--ouvert')) {
+      document.getElementById('btn-outils-poignee')?.click();
+    }
+  } else {
+    if (btn) { btn.style.background = '#fff'; btn.style.color = '#333'; }
+    _map.off('click', _onNoteIciClick);
+    _map.getContainer().style.cursor = '';
+    _map.getContainer().classList.remove('tool-active');
+    _noteIciCentre = null;
+    _clearNoteIci();
+    if (_canAddNestPermission) _map.on('click', _onMapClickAddNest);
+  }
+}
+

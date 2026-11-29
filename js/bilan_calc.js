@@ -11,29 +11,44 @@
 //    encore être trouvé) : il ne compte ni pour ni contre.
 //  • Un nid est SIGNALÉ si au moins un signalement est juste pour lui.
 //
-// Zones : carrés fixes de 1 km (grille identique d'une année à l'autre).
+// Zones : carrés fixes de 10 km² par défaut (réglable : 1, 4, 10, 15 km²),
+// grille identique d'une année à l'autre. Un carré peut aussi être centré
+// sur un point choisi (noterCentre).
 // Un signalement appartient au carré où il « pointe » (point présumé du
 // nid = départ + direction × distance) ; un nid au carré où il a été trouvé.
 // Note d'un carré (0 à 100) = part des signalements jugés qui sont justes.
 
 const BilanCalc = (() => {
 
-  const DEFAUTS = { tolDeg: 10, facteurDist: 1.5, delaiJours: 60, minSignaux: 3 };
+  const DEFAUTS = { tolDeg: 10, facteurDist: 1.5, delaiJours: 60, minSignaux: 3, surfaceKm2: 10 };
+  const SURFACES = [1, 4, 10, 15];
   const JOUR = 86400000;
   const R = 6371000;
 
-  // Grille de 1 km : pas fixes, calés sur la latitude 46° (centre de la
-  // France). Carrés de ~1 km de côté (± 5 % aux bords du pays), toujours
-  // les mêmes, ce qui permet de comparer un carré d'une année à l'autre.
-  const PAS_LAT = 1 / 111.32;
-  const PAS_LON = 1 / (111.32 * Math.cos(46 * Math.PI / 180));
+  // Grille : pas fixes, calés sur la latitude 46° (centre de la France).
+  // Carrés de « cote » km de côté (± 5 % aux bords du pays), toujours les
+  // mêmes, ce qui permet de comparer un carré d'une année à l'autre.
+  const pasLat = cote => cote / 111.32;
+  const pasLon = cote => cote / (111.32 * Math.cos(46 * Math.PI / 180));
+  const coteDe = surfaceKm2 => Math.sqrt(surfaceKm2 > 0 ? surfaceKm2 : DEFAUTS.surfaceKm2);
 
-  function carreDe(lat, lon) {
-    const iy = Math.floor(lat / PAS_LAT), ix = Math.floor(lon / PAS_LON);
+  function carreDe(lat, lon, cote = 1) {
+    const iy = Math.floor(lat / pasLat(cote)), ix = Math.floor(lon / pasLon(cote));
     return { id: iy + '_' + ix, iy, ix };
   }
-  function limitesCarre(iy, ix) {
-    return [[iy * PAS_LAT, ix * PAS_LON], [(iy + 1) * PAS_LAT, (ix + 1) * PAS_LON]];
+  function limitesCarre(iy, ix, cote = 1) {
+    const a = pasLat(cote), b = pasLon(cote);
+    return [[iy * a, ix * b], [(iy + 1) * a, (ix + 1) * b]];
+  }
+  // Carré centré sur un point (côté en km, vrai au point choisi)
+  function limitesCentrees(lat, lon, cote) {
+    const dLat = cote / 2 / 111.32, dLon = cote / 2 / (111.32 * Math.cos(lat * Math.PI / 180));
+    return [[lat - dLat, lon - dLon], [lat + dLat, lon + dLon]];
+  }
+  // « 10 km² (3,2 km de côté) »
+  function libelleTaille(surfaceKm2) {
+    const c = coteDe(surfaceKm2);
+    return `${String(surfaceKm2).replace('.', ',')} km² (${c.toFixed(1).replace('.', ',').replace(',0', '')} km de côté)`;
   }
 
   function distM(lat1, lon1, lat2, lon2) {
@@ -87,6 +102,7 @@ const BilanCalc = (() => {
     const longueurDefaut = opts.longueurDefaut || 1000;
     const maintenant = opts.maintenant || Date.now();
     const delaiMs = p.delaiJours * JOUR;
+    const cote = coteDe(p.surfaceKm2);
 
     const nids = (nests || [])
       .filter(n => Number.isFinite(n.lat) && Number.isFinite(n.lon))
@@ -122,12 +138,12 @@ const BilanCalc = (() => {
       sigs.push({
         s, t, annee: new Date(t).getFullYear(), etat,
         nids: nidsJustes.map(x => x.n.id),
-        pointe, carre: carreDe(pointe[0], pointe[1]),
+        pointe, carre: carreDe(pointe[0], pointe[1], cote),
       });
     });
 
-    nids.forEach(x => { x.carre = carreDe(x.n.lat, x.n.lon); });
-    return { params: p, signaux: sigs, nids };
+    nids.forEach(x => { x.carre = carreDe(x.n.lat, x.n.lon, cote); });
+    return { params: p, cote, signaux: sigs, nids };
   }
 
   const CLE = { juste: 'justes', faux: 'faux', attente: 'attente' };
@@ -140,7 +156,7 @@ const BilanCalc = (() => {
     const prendre = id => {
       if (!z[id]) {
         const [iy, ix] = id.split('_').map(Number);
-        z[id] = { id, iy, ix, limites: limitesCarre(iy, ix),
+        z[id] = { id, iy, ix, limites: limitesCarre(iy, ix, ev.cote),
                   justes: 0, faux: 0, attente: 0, nids: 0, nidsSignales: 0 };
       }
       return z[id];
@@ -161,6 +177,27 @@ const BilanCalc = (() => {
       c.centre = [(c.limites[0][0] + c.limites[1][0]) / 2, (c.limites[0][1] + c.limites[1][1]) / 2];
       return c;
     }).sort((a, b) => (b.note ?? -1) - (a.note ?? -1) || (b.justes + b.faux) - (a.justes + a.faux));
+  }
+
+  // ── CARRÉ CENTRÉ SUR UN POINT CHOISI ─────────────────────────
+  // Même calcul que zones(), pour un seul carré posé là où l'on veut.
+  function noterCentre(ev, lat, lon, filtre = {}) {
+    const lim = limitesCentrees(lat, lon, ev.cote);
+    const dedans = (a, b) => a >= lim[0][0] && a <= lim[1][0] && b >= lim[0][1] && b <= lim[1][1];
+    const c = { id: 'centre', centre: [lat, lon], limites: lim, justes: 0, faux: 0, attente: 0, nids: 0, nidsSignales: 0 };
+    ev.signaux.forEach(x => {
+      if (filtre.annee && x.annee !== filtre.annee) return;
+      if (dedans(x.pointe[0], x.pointe[1])) c[CLE[x.etat]]++;
+    });
+    ev.nids.forEach(x => {
+      if (filtre.annee && x.annee !== filtre.annee) return;
+      if (!dedans(x.n.lat, x.n.lon)) return;
+      c.nids++;
+      if (x.signale) c.nidsSignales++;
+    });
+    const juges = c.justes + c.faux;
+    c.note = juges >= ev.params.minSignaux ? pct(c.justes, juges) : null;
+    return c;
   }
 
   // ── COMPARAISON DES ANNÉES ─────────────────────────────────
@@ -191,7 +228,8 @@ const BilanCalc = (() => {
     return `hsl(${h}, 70%, 42%)`;
   }
 
-  return { DEFAUTS, evaluer, zones, annees, couleurNote, carreDe, limitesCarre,
+  return { DEFAUTS, SURFACES, evaluer, zones, noterCentre, annees, couleurNote, carreDe, limitesCarre,
+           limitesCentrees, libelleTaille, coteDe,
            distM, capDeg, ecartAngle, pointDest };
 })();
 
