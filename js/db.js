@@ -373,6 +373,21 @@ async function _vcRpc(name, params) {
   return result?.error ? { error: { message: result.error } } : result;
 }
 
+// ── Bilan : zones suivies (sql/bilan_zones.sql) ──
+async function dbBzList() {
+  const r = await _vcRpc('chassnid_bz_list', {});
+  return r.error ? r : { zones: r.zones || [] };
+}
+async function dbBzCreate({ nom, lat, lon, surface }) {
+  return _vcRpc('chassnid_bz_create', { p_nom: nom, p_lat: lat, p_lon: lon, p_surface: surface });
+}
+async function dbBzRename(id, nom) {
+  return _vcRpc('chassnid_bz_rename', { p_zone_id: id, p_nom: nom });
+}
+async function dbBzDelete(id) {
+  return _vcRpc('chassnid_bz_delete', { p_zone_id: id });
+}
+
 async function dbVcSites() {
   const r = await _vcRpc('chassnid_vc_sites', {});
   return r.error ? r : { sites: r.sites || [] };

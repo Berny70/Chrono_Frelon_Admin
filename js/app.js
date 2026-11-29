@@ -42,6 +42,7 @@ async function _enterDashboard(profile) {
   applyRoleUI(profile.role);
   switchTab('map');
   await Dashboard.load();
+  Bilan.chargerZones();   // zones suivies, pour la carte et l'onglet Bilan
 }
 
 // ── OVERLAY MIGRATION ─────────────────────────────────────────
