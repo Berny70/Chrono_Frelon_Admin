@@ -188,7 +188,8 @@ const Bilan = (() => {
             ${annees.map(y => {
               const c = BilanCalc.noterCentre(ev, z.lat, z.lon, { annee: y }, Number(z.surface_km2));
               const juges = c.justes + c.faux;
-              return `<td>${_pastille(c.note)}<br><small>${juges ? c.justes + '/' + juges : '—'} · ${c.nids} nid${c.nids > 1 ? 's' : ''}</small></td>`;
+              return `<td>${_pastille(c.note)}<br><small>${juges ? c.justes + '/' + juges : '—'} · ${c.nids} nid${c.nids > 1 ? 's' : ''}</small>
+                <br><small class="bl-densite" style="color:${BilanCalc.couleurDensite(c.densite, ev.params.seuilDensite)}">${BilanCalc.texteDensite(c.densite)}</small></td>`;
             }).join('')}
             <td class="bl-actions">
               <button class="vc-btn" data-bz-voir="${esc(z.id)}" title="Voir sur la carte">🗺</button>
@@ -197,7 +198,8 @@ const Bilan = (() => {
             </td>
           </tr>`).join('')}
         </tbody></table></div>
-        <p class="bl-aide">Note sur 100 de chaque zone, année par année · « 4/6 » = 4 signalements justes sur 6 jugés.</p>`;
+        <p class="bl-aide">Note sur 100 de chaque zone, année par année · « 4/6 » = 4 signalements justes sur 6 jugés ·
+          nids/km² = nids primaires + secondaires trouvés dans la zone, divisés par sa surface.</p>`;
     }
     return `<h3 class="bl-titre">📌 Zones suivies</h3>${corps}`;
   }
@@ -266,7 +268,8 @@ const Bilan = (() => {
         <div class="bl-zone-texte">
           <div class="bl-zone-nom">Carré ${z.centre[0].toFixed(3)} N, ${z.centre[1].toFixed(3)} E</div>
           <div class="bl-zone-ligne">${juges ? `${z.justes} juste${z.justes > 1 ? 's' : ''} sur ${juges}` : 'aucun signalement jugé'}${z.attente ? ` · ${z.attente} en attente` : ''}
-            · ${z.nids ? `${z.nids} nid${z.nids > 1 ? 's' : ''} trouvé${z.nids > 1 ? 's' : ''} (${z.nidsSignales} signalé${z.nidsSignales > 1 ? 's' : ''})` : 'aucun nid trouvé'}</div>
+            · ${z.nids ? `${z.nids} nid${z.nids > 1 ? 's' : ''} trouvé${z.nids > 1 ? 's' : ''} (${z.nidsSignales} signalé${z.nidsSignales > 1 ? 's' : ''})` : 'aucun nid trouvé'}
+            · <strong style="color:${BilanCalc.couleurDensite(z.densite, params().seuilDensite)}">${BilanCalc.texteDensite(z.densite)}</strong></div>
         </div>
         <button class="vc-btn" data-zone="${z.id}" title="Voir ce carré sur la carte">🗺</button>
       </div>`;
@@ -281,7 +284,7 @@ const Bilan = (() => {
 
   function _initReglages() {
     const p = params();
-    const champs = { 'bilan-surface': 'surfaceKm2', 'bilan-tol': 'tolDeg', 'bilan-facteur': 'facteurDist', 'bilan-delai': 'delaiJours', 'bilan-min': 'minSignaux' };
+    const champs = { 'bilan-surface': 'surfaceKm2', 'bilan-seuil-densite': 'seuilDensite', 'bilan-tol': 'tolDeg', 'bilan-facteur': 'facteurDist', 'bilan-delai': 'delaiJours', 'bilan-min': 'minSignaux' };
     Object.entries(champs).forEach(([id, cle]) => {
       const el = document.getElementById(id);
       if (!el) return;

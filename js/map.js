@@ -39,7 +39,8 @@ let _noteIciActive = false;
 let _noteIciCentre = null;   // [lat, lon] du carré posé
 let _noteIciLayers = [];
 let _noteIciZone = null;     // zone suivie affichée (nom, surface) ou null
-let _bzLayers = [];          // contours des zones suivies
+let _bzLayers = [];
+let _bilanMode = (() => { try { return localStorage.getItem('bilan_mode_carte') || 'note'; } catch { return 'note'; } })();  // 'note' | 'densite'          // contours des zones suivies
 let _suggestLayers = [];
 
 // ── FONDS DE CARTE ────────────────────────────────────────────
@@ -1049,7 +1050,10 @@ function _clearBilan() {
 
 function _majEtiquettesBilan() {
   if (!_map) return;
-  _map.getContainer().classList.toggle('bilan-etiquettes-masquees', _map.getZoom() < 13);
+  // étiquettes lisibles dès que les carrés sont assez grands à l'écran
+  const cote = (typeof Bilan !== 'undefined') ? BilanCalc.coteDe(Bilan.params().surfaceKm2) : 1;
+  const zoomMin = 13 - Math.round(Math.log2(Math.max(1, cote)));
+  _map.getContainer().classList.toggle('bilan-etiquettes-masquees', _map.getZoom() < zoomMin);
 }
 
 // Signalements affichés (ou de l'année demandée) et nids utiles, évalués
@@ -1085,6 +1089,7 @@ function _popupNote(z, p) {
         <div>${juges ? `${z.justes} signalement${z.justes > 1 ? 's' : ''} juste${z.justes > 1 ? 's' : ''} sur ${juges}` : 'Aucun signalement jugé'}</div>
         ${z.attente ? `<div>⏳ ${z.attente} en attente (moins de ${p.delaiJours} j)</div>` : ''}
         <div>🪺 ${z.nids ? `${z.nids} nid${z.nids > 1 ? 's' : ''} trouvé${z.nids > 1 ? 's' : ''} dans ce carré (${z.nidsSignales} signalé${z.nidsSignales > 1 ? 's' : ''})` : 'aucun nid trouvé dans ce carré'}</div>
+        <div>📐 <strong>${BilanCalc.texteDensite(z.densite)}</strong>${z.nids ? ` · ${z.nidsP} primaire${z.nidsP > 1 ? 's' : ''}, ${z.nidsS} secondaire${z.nidsS > 1 ? 's' : ''}` : ''}</div>
         ${z.note == null && juges < p.minSignaux ? `<div style="color:#888;margin-top:4px">Pas de note : moins de ${p.minSignaux} signalements jugés.</div>` : ''}
         <div style="color:#888;margin-top:4px">Carré de ${BilanCalc.libelleTaille(p.surfaceKm2)}</div>
       </div>`;
@@ -1096,19 +1101,21 @@ function _drawBilan() {
   const { ev, p, filtre } = _evaluerBilan();
   const zs = BilanCalc.zones(ev, filtre);
 
+  const parDensite = _bilanMode === 'densite';
   zs.forEach(z => {
-    const coul = BilanCalc.couleurNote(z.note);
+    const coul = parDensite ? BilanCalc.couleurDensite(z.densite, p.seuilDensite) : BilanCalc.couleurNote(z.note);
     const rect = L.rectangle(z.limites, {
       pane: 'bilanPane', color: coul, weight: 1.5, opacity: 0.9,
-      fillColor: coul, fillOpacity: z.note == null ? 0.12 : 0.30,
+      fillColor: coul, fillOpacity: (parDensite || z.note != null) ? 0.30 : 0.12,
     }).addTo(_map);
     rect.bindPopup(_popupNote(z, p), { maxWidth: 240 });
     rect._zoneId = z.id;
     _bilanLayers.push(rect);
-    if (z.note != null) {
+    const texte = parDensite ? BilanCalc.texteDensite(z.densite).replace(/ nids?\/km²/, '') : z.note;
+    if (texte != null) {
       const et = L.marker(z.centre, {
         interactive: false, keyboard: false,
-        icon: L.divIcon({ className: 'bilan-etiquette', html: `<span style="background:${coul}">${z.note}</span>`, iconSize: [34, 20], iconAnchor: [17, 10] }),
+        icon: L.divIcon({ className: 'bilan-etiquette', html: `<span style="background:${coul}">${texte}</span>`, iconSize: [34, 20], iconAnchor: [17, 10] }),
       }).addTo(_map);
       _bilanLayers.push(et);
     }
@@ -1117,10 +1124,20 @@ function _drawBilan() {
   const ctrl = L.control({ position: 'topright' });
   ctrl.onAdd = () => {
     const d = L.DomUtil.create('div', 'bilan-legende');
-    d.innerHTML = `<strong>📊 Notes des zones${_bilanAnnee ? ' ' + _bilanAnnee : ''}</strong>
-      <div class="bilan-degrade"></div>
-      <div class="bilan-graduation"><span>0</span><span>50</span><span>100</span></div>
-      <div class="bilan-legende-pied">carrés de ${BilanCalc.libelleTaille(p.surfaceKm2)} · gris = pas assez de relevés</div>`;
+    const seuil = String(p.seuilDensite).replace('.', ',');
+    d.innerHTML = `<strong>📊 ${parDensite ? 'Nids au km²' : 'Notes des zones'}${_bilanAnnee ? ' ' + _bilanAnnee : ''}</strong>
+      <div class="bilan-bascule">
+        <button data-mode="note" class="${parDensite ? '' : 'actif'}">Note</button>
+        <button data-mode="densite" class="${parDensite ? 'actif' : ''}">Nids/km²</button>
+      </div>
+      <div class="bilan-degrade${parDensite ? ' bilan-degrade--inverse' : ''}"></div>
+      <div class="bilan-graduation">${parDensite ? `<span>0</span><span>${seuil}+</span>` : '<span>0</span><span>50</span><span>100</span>'}</div>
+      <div class="bilan-legende-pied">carrés de ${BilanCalc.libelleTaille(p.surfaceKm2)}${parDensite ? ' · primaires + secondaires' : ' · gris = pas assez de relevés'}</div>`;
+    d.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
+      _bilanMode = b.dataset.mode;
+      try { localStorage.setItem('bilan_mode_carte', _bilanMode); } catch { /* sans importance */ }
+      _drawBilan();
+    }));
     L.DomEvent.disableClickPropagation(d);
     return d;
   };

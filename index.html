@@ -13,7 +13,7 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
-  <link rel="stylesheet" href="style.css?v=1.7.0">
+  <link rel="stylesheet" href="style.css?v=1.7.1">
 </head>
 <body>
 
@@ -324,6 +324,7 @@
           <label>Distance jusqu'à<span>× <input id="bilan-facteur" type="number" min="1" max="5" step="0.1" inputmode="decimal"></span></label>
           <label>Nid trouvé dans les<span><input id="bilan-delai" type="number" min="1" max="365" step="1" inputmode="numeric"> jours</span></label>
           <label>Note à partir de<span><input id="bilan-min" type="number" min="1" max="50" step="1" inputmode="numeric"> signal.</span></label>
+          <label>Nids/km² en rouge dès<span><input id="bilan-seuil-densite" type="number" min="0.1" max="50" step="0.1" inputmode="decimal"> /km²</span></label>
           <label>&nbsp;<span><button class="vc-btn" id="bilan-defauts" type="button">Valeurs conseillées</button></span></label>
         </div>
       </details>
@@ -867,19 +868,19 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@supabase/supabase-js@2.110.3/dist/umd/supabase.js" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous"></script>
-<script src="js/config.js?v=1.7.0"></script>
+<script src="js/config.js?v=1.7.1"></script>
 <script src="js/db.js?v=1.7.0"></script>
 <script src="js/auth.js?v=1.4.13"></script>
 <script src="js/ui.js?v=1.6.0"></script>
-<script src="js/map.js?v=1.7.0"></script>
+<script src="js/map.js?v=1.7.1"></script>
 <script src="js/pages/login.js?v=1.4.13"></script>
 <script src="js/pages/dashboard.js?v=1.6.0"></script>
 <script src="js/pages/admins.js?v=1.4.13"></script>
 <script src="js/pages/pilots.js?v=1.4.13"></script>
 <script src="js/pages/signals.js?v=1.4.13"></script>
 <script src="js/vc_calc.js?v=1.5.0"></script>
-<script src="js/bilan_calc.js?v=1.7.0"></script>
-<script src="js/pages/bilan.js?v=1.7.0"></script>
+<script src="js/bilan_calc.js?v=1.7.1"></script>
+<script src="js/pages/bilan.js?v=1.7.1"></script>
 <script src="js/pages/vigiechrono.js?v=1.5.0"></script>
 <script src="js/app.js?v=1.7.0"></script>
 <script>
